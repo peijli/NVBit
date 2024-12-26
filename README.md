@@ -23,7 +23,7 @@ The original source code of NVBit is covered by the same End User License Agreem
 NVIDIA CUDA Toolkit. By using NVBit you agree to End User License Agreement
 described in the EULA.txt file.
 
-For business inquiries, please visit our website and submit the form: 
+For business inquiries, please visit NVIDIA's website and submit the form: 
 [NVIDIA Research Licensing](https://www.nvidia.com/en-us/research/inquiries/)
 
 ## Introduction
