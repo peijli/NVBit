@@ -30,6 +30,15 @@
 
 #include "utils/utils.h"
 
+
+/**
+ * Count the number of instructions executed by the warp by each different type
+ * 
+ * @param predicate: predicate value
+ * @param instr_type: instruction type
+ * @param count_warp_level: count at warp level
+ * @param p_hist: pointer to the histogram
+ */
 extern "C" __device__ __noinline__ void count_instrs(int predicate,
                                                      int instr_type,
                                                      int count_warp_level,

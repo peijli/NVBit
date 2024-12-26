@@ -60,7 +60,7 @@ int exclude_pred_off = 0;
 int active_from_start = 1;
 bool mangled = false;
 
-/* used to select region of insterest when active from start is off */
+/* used to select region of interest when active from start is off */
 bool active_region = true;
 
 /* a pthread mutex, used to prevent multiple kernels to run concurrently and
@@ -95,6 +95,8 @@ void nvbit_at_init() {
     GET_VAR_INT(mangled, "MANGLED_NAMES", 1,
                 "Print kernel names mangled or not");
     GET_VAR_INT(verbose, "TOOL_VERBOSE", 0, "Enable verbosity inside the tool");
+
+    // Initialize the active region
     if (active_from_start == 0) {
         active_region = false;
     }
@@ -125,6 +127,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 
         /* Get the static control flow graph of instruction */
         const CFG_t &cfg = nvbit_get_CFG(ctx, f);
+        // A degenerate CFG has branches that are not statically predictable
         if (cfg.is_degenerate) {
             printf(
                 "Warning: Function %s is degenerated, we can't compute basic "
@@ -132,10 +135,12 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
                 nvbit_get_func_name(ctx, f));
         }
 
+        // Print information about the function and its basic blocks
         if (verbose) {
             printf("Function %s\n", nvbit_get_func_name(ctx, f));
             /* print */
             int cnt = 0;
+            // Iterate on basic blocks
             for (auto &bb : cfg.bbs) {
                 printf("Basic block id %d - num instructions %ld\n", cnt++,
                        bb->instrs.size());
@@ -166,6 +171,8 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
             }
         }
 
+        // Count the number of instructions with predicate off
+        // So that we can exclude them from the total count
         if (exclude_pred_off) {
             /* iterate on instructions */
             for (auto i : nvbit_get_instrs(ctx, f)) {

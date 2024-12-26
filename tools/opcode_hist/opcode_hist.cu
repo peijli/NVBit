@@ -62,6 +62,7 @@ int count_warp_level = 1;
 int exclude_pred_off = 0;
 
 /* instruction to opcode map, used for final print of the opcodes */
+// Maps string opcodes to integer values
 std::map<std::string, int> instr_opcode_to_num_map;
 
 /* a pthread mutex, used to prevent multiple kernels to run concurrently and
@@ -151,6 +152,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
             if (instr_opcode_to_num_map.find(opcode) ==
                 instr_opcode_to_num_map.end()) {
                 size_t size = instr_opcode_to_num_map.size();
+                // Assign a unique integer value to each opcode
                 instr_opcode_to_num_map[opcode] = size;
             }
             int instr_type = instr_opcode_to_num_map[opcode];

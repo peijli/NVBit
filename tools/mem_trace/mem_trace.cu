@@ -36,7 +36,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-/* every tool needs to include this once */
+ /* every tool needs to include this once */
 #include "nvbit_tool.h"
 
 /* nvbit interface file */
@@ -48,8 +48,7 @@
 /* contains definition of the mem_access_t structure */
 #include "common.h"
 
-#define HEX(x)                                                            \
-    "0x" << std::setfill('0') << std::setw(16) << std::hex << (uint64_t)x \
+#define HEX(x) "0x" << std::setfill('0') << std::setw(16) << std::hex << (uint64_t)x \
          << std::dec
 
 #define CHANNEL_SIZE (1l << 20)
@@ -107,7 +106,6 @@ void nvbit_at_init() {
     pthread_mutexattr_init(&attr);
     pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&mutex, &attr);
-
     pthread_mutex_init(&cuda_event_mutex, &attr);
 }
 
@@ -204,12 +202,12 @@ void init_context_state(CUcontext ctx) {
     ctx_state->recv_thread_done = false;
     cudaMallocManaged(&ctx_state->channel_dev, sizeof(ChannelDev));
     ctx_state->channel_host.init((int)ctx_state_map.size() - 1, CHANNEL_SIZE,
-                                 ctx_state->channel_dev, recv_thread_fun, ctx);
+        ctx_state->channel_dev, recv_thread_fun, ctx);
     nvbit_set_tool_pthread(ctx_state->channel_host.get_thread());
 }
 
 void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
-                         const char* name, void* params, CUresult* pStatus) {
+    const char* name, void* params, CUresult* pStatus) {
     pthread_mutex_lock(&cuda_event_mutex);
 
     /* we prevent re-entry on this callback when issuing CUDA functions inside
@@ -253,7 +251,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
             int shmem_static_nbytes = 0;
             CUDA_SAFECALL(
                 cuFuncGetAttribute(&shmem_static_nbytes,
-                                   CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES, func));
+                    CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES, func));
 
             /* get function name and pc */
             const char* func_name = nvbit_get_func_name(ctx, func);
@@ -297,7 +295,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
             // make sure user kernel finishes to avoid deadlock
             cudaDeviceSynchronize();
             /* push a flush channel kernel */
-            flush_channel<<<1, 1>>>(ctx_state->channel_dev);
+            flush_channel << <1, 1 >> > (ctx_state->channel_dev);
 
             /* Make sure GPU is idle */
             cudaDeviceSynchronize();
@@ -328,17 +326,19 @@ void* recv_thread_fun(void* args) {
         uint32_t num_recv_bytes = ch_host->recv(recv_buffer, CHANNEL_SIZE);
         if (num_recv_bytes > 0) {
             uint32_t num_processed_bytes = 0;
+            // iterate over the received buffer
             while (num_processed_bytes < num_recv_bytes) {
+                // cast the received buffer to mem_access_t
                 mem_access_t* ma =
                     (mem_access_t*)&recv_buffer[num_processed_bytes];
 
+                // print the memory access
                 std::stringstream ss;
                 ss << "CTX " << HEX(ctx) << " - grid_launch_id "
-                   << ma->grid_launch_id << " - CTA " << ma->cta_id_x << ","
-                   << ma->cta_id_y << "," << ma->cta_id_z << " - warp "
-                   << ma->warp_id << " - " << id_to_opcode_map[ma->opcode_id]
-                   << " - ";
-
+                    << ma->grid_launch_id << " - CTA " << ma->cta_id_x << ","
+                    << ma->cta_id_y << "," << ma->cta_id_z << " - warp "
+                    << ma->warp_id << " - " << id_to_opcode_map[ma->opcode_id]
+                    << " - ";
                 for (int i = 0; i < 32; i++) {
                     ss << HEX(ma->addrs[i]) << " ";
                 }
@@ -384,8 +384,7 @@ void nvbit_at_ctx_term(CUcontext ctx) {
     /* Notify receiver thread and wait for receiver thread to
      * notify back */
     ctx_state->recv_thread_done = true;
-    while (!ctx_state->recv_thread_done)
-        ;
+    while (!ctx_state->recv_thread_done);
 
     ctx_state->channel_host.destroy(false);
     cudaFree(ctx_state->channel_dev);

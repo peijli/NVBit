@@ -270,6 +270,8 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
      *  cudaGraphAddKernelNode and do the same thing for cudaGraphLaunch as 2.
      *
      *  The above method should handle most of cuda graph launch cases.
+     * 
+     * Maybe I should just copy the whole function here and change the try_to_instrument function as needed.
      */
     /* kernel launches with stream parameter, they can be used for cuda graph */
     if (cbid == API_CUDA_cuLaunchKernel_ptsz  || cbid == API_CUDA_cuLaunchKernel

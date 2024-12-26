@@ -30,6 +30,14 @@
 
 #include "utils/utils.h"
 
+
+/**
+ * Count the number of threads that are executing instructions in a given basic block.
+ * 
+ * @param num_instrs Number of instructions in the basic block.
+ * @param count_warp_level Count the number of active warps instead of threads if set to 1.
+ * @param pcounter Pointer to the __managed__ counter that will store the number of active threads.
+ */
 extern "C" __device__ __noinline__ void count_instrs(int num_instrs,
                                                      int count_warp_level,
                                                      uint64_t pcounter) {
@@ -56,6 +64,14 @@ extern "C" __device__ __noinline__ void count_instrs(int num_instrs,
     }
 }
 
+
+/**
+ * Count the number of threads that have a given predicate off.
+ * 
+ * @param predicate Predicate value.
+ * @param count_warp_level Count the number of active warps instead of threads if set to 1.
+ * @param pcounter Pointer to the __managed__ counter that will store the number of active threads.
+ */
 extern "C" __device__ __noinline__ void count_pred_off(int predicate,
                                                        int count_warp_level,
                                                        uint64_t pcounter) {

@@ -31,14 +31,22 @@
 #include "utils/utils.h"
 #include "utils/channel.hpp"
 
-extern "C" __device__ __noinline__ void instrument_mem(int pred, int opcode_id,
-                                                       uint64_t addr,
-                                                       uint64_t grid_launch_id,
-                                                       uint64_t pchannel_dev) {
-    char formatted_msg[] = "your formtted message\n";
+/**
+ * Intrumentation function for memory accesses
+ * 
+ * @param pred          Predicate value
+ * @param opcode_id     Opcode ID
+ * @param addr          Memory address
+ * @param grid_launch_id Grid launch ID
+ * @param pchannel_dev  Pointer to the channel device
+ */
+extern "C" __device__ __noinline__ void instrument_mem(
+        int pred, int opcode_id, uint64_t addr, 
+        uint64_t grid_launch_id, uint64_t pchannel_dev) {
+    char formatted_msg[] = "your formatted message\n";
     /* if thread is predicated off, return */
     if (!pred) {
-        return;
+        return; 
     }
 
     // formatted_msg = your_sprintf("opcode: %d, addr %x\n", opcode_id, addr);

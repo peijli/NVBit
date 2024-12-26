@@ -30,32 +30,42 @@
 
 #include "utils/utils.h"
 
-/* for channel */
+ /* for channel */
 #include "utils/channel.hpp"
 
 /* contains definition of the mem_access_t structure */
 #include "common.h"
 
-extern "C" __device__ __noinline__ void instrument_mem(int pred, int opcode_id,
-                                                       uint64_t addr,
-                                                       uint64_t grid_launch_id,
-                                                       uint64_t pchannel_dev) {
+extern "C" __device__ __noinline__ void instrument_mem(
+        int pred, int opcode_id,
+        uint64_t addr,
+        uint64_t grid_launch_id,
+        uint64_t pchannel_dev) {
     /* if thread is predicated off, return */
     if (!pred) {
         return;
     }
 
+    // Get the mask of active threads in the warp
     int active_mask = __ballot_sync(__activemask(), 1);
+    // Get the lane id of the current thread
     const int laneid = get_laneid();
+    // Get the lane id of the first active thread
     const int first_laneid = __ffs(active_mask) - 1;
 
     mem_access_t ma;
 
     /* collect memory address information from other threads */
     for (int i = 0; i < 32; i++) {
+        // __shfl_sync enables threads in a warp to share data
+        // In this case, we are sharing the address of the memory access
+        // The first argument is the mask of active threads
+        // The second argument is the value to share
+        // The third argument is the lane id of the thread to get the value from
         ma.addrs[i] = __shfl_sync(active_mask, addr, i);
     }
 
+    /* collect metadata information */
     int4 cta = get_ctaid();
     ma.grid_launch_id = grid_launch_id;
     ma.cta_id_x = cta.x;

@@ -48,6 +48,7 @@ uint32_t kernel_id = 0;
 uint64_t tot_app_instrs = 0;
 
 /* kernel instruction counter, updated by the GPU */
+// __managed__ memory can be accessed by both the host and the device
 __managed__ uint64_t counter = 0;
 
 /* global control variables for this tool */
@@ -59,6 +60,8 @@ int verbose = 0;
 int count_warp_level = 1;
 int exclude_pred_off = 0;
 int active_from_start = 1;
+// Mangled names are names that are modified by the compiler to include additional information about the function
+// Controls whether to print mangled names or not
 bool mangled = false;
 
 /* used to select region of insterest when active from start is off */
@@ -111,8 +114,20 @@ void nvbit_at_init() {
 }
 
 /* Set used to avoid re-instrumenting the same functions multiple times */
+// Set representing the functions that have already been instrumented
 std::unordered_set<CUfunction> already_instrumented;
 
+/**
+ * Instruments a function within a CUDA context and its related functions
+ * by injecting a call to count_instrs before each instruction within the given
+ * interval.
+ * The injected calls include arguments to pass the predicate values,
+ * whether to count warp level or thread level instructions, and a pointer to
+ * the global, host counter variable location.
+ * 
+ * @param ctx the CUDA context, analogous to a process in an operating system
+ * @param func the CUDA device function to instrument
+ */
 void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
     /* Get related functions of the kernel (device function that can be
      * called by the kernel) */
@@ -122,7 +137,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
     /* add kernel itself to the related function vector */
     related_functions.push_back(func);
 
-    /* iterate on function */
+    /* iterate through all related functions */
     for (auto f : related_functions) {
         /* "recording" function was instrumented, if set insertion failed
          * we have already encountered this function */
@@ -133,7 +148,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
         /* Get the vector of instruction composing the loaded CUFunction "f" */
         const std::vector<Instr *> &instrs = nvbit_get_instrs(ctx, f);
 
-        /* If verbose we print function name and number of" static" instructions
+        /* If verbose we print function name and number of "static" instructions
          */
         if (verbose) {
             printf("inspecting %s - num instrs %ld\n",
@@ -156,17 +171,22 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 
                 /* Insert a call to "count_instrs" before the instruction "i" */
                 nvbit_insert_call(i, "count_instrs", IPOINT_BEFORE);
+                // Inject arguments into the call to count_instrs
+                // Inject in the order of the arguments in the function definition
+                // Inject the predicate value
                 if (exclude_pred_off) {
                     /* pass predicate value */
+                    // Add the guard predicate value of the instruction to the call to count_instrs
                     nvbit_add_call_arg_guard_pred_val(i);
                 } else {
                     /* pass always true */
+                    // Add a value of 1 to the call to count_instrs
                     nvbit_add_call_arg_const_val32(i, 1);
                 }
 
-                /* add count warps option */
+                // Inject the count_warp_level value
                 nvbit_add_call_arg_const_val32(i, count_warp_level);
-                /* add pointer to counter location */
+                // Inject the pointer to the global counter variable
                 nvbit_add_call_arg_const_val64(i, (uint64_t)&counter);
             }
         }
@@ -181,6 +201,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
  * */
 void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
                          const char *name, void *params, CUresult *pStatus) {
+
     /* Identify all the possible CUDA launch events */
     if (cbid == API_CUDA_cuLaunch || cbid == API_CUDA_cuLaunchKernel_ptsz ||
         cbid == API_CUDA_cuLaunchGrid || cbid == API_CUDA_cuLaunchGridAsync ||
@@ -199,7 +220,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
             func = p->f;
         }
 
-        if (!is_exit) {
+        if (!is_exit) { // function entry
             /* if we are entering in a kernel launch:
              * 1. Lock the mutex to prevent multiple kernels to run concurrently
              * (overriding the counter) in case the user application does that
@@ -208,9 +229,12 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
              * version of the kernel
              * 4. Reset the kernel instruction counter */
 
+            // Lock the mutex to prevent multiple kernels from running concurrently
             pthread_mutex_lock(&mutex);
+            // Instrument the function if needed
             instrument_function_if_needed(ctx, func);
 
+            // Check if the kernel is in the active region
             if (active_from_start) {
                 if (kernel_id >= start_grid_num && kernel_id < end_grid_num) {
                     active_region = true;
@@ -219,6 +243,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
                 }
             }
 
+            // Enable the instrumented version of the kernel if it is in the active region
             if (active_region) {
                 nvbit_enable_instrumented(ctx, func, true);
             } else {
@@ -226,7 +251,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
             }
 
             counter = 0;
-        } else {
+        } else { // function exit
             /* if we are exiting a kernel launch:
              * 1. Wait until the kernel is completed using
              * cudaDeviceSynchronize()
@@ -236,6 +261,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
             CUDA_SAFECALL(cudaDeviceSynchronize());
             tot_app_instrs += counter;
             int num_ctas = 0;
+            // cuLaunchKernel has a more straightforward launch process, with parameters provided directly to the function, while cuLaunchKernelEx uses the CUlaunchConfig structure which allows for specifying attributes that modify the launch behavior
             if (cbid == API_CUDA_cuLaunchKernel_ptsz ||
                 cbid == API_CUDA_cuLaunchKernel) {
                 cuLaunchKernel_params *p2 = (cuLaunchKernel_params *)params;

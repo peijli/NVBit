@@ -30,11 +30,16 @@
 /* information collected in the instrumentation function and passed
  * on the channel from the GPU to the CPU */
 typedef struct {
+    // Unique identifier for the grid launch
     uint64_t grid_launch_id;
+    // components of the therad block identifier in the grid
     int cta_id_x;
     int cta_id_y;
     int cta_id_z;
+    // identifier of the warp in the thread block
     int warp_id;
+    // Opcode of the instruction
     int opcode_id;
+    // Array of addresses accessed by the instruction
     uint64_t addrs[32];
 } mem_access_t;
