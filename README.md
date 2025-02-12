@@ -1,6 +1,6 @@
 # NVBit (NVidia Binary Instrumentation Tool)
 
-This is a fork of the NVBit tool by Peijing Li (peli@stanford.deu)
+This is a fork of the NVBit tool by Peijing Li (peli@stanford.edu)
 from [release version 1.7](https://github.com/NVlabs/NVBit/releases/tag/1.7) 
 from NVIDIA Corporation.
 
