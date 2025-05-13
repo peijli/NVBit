@@ -1,16 +1,15 @@
 # NVBit (NVidia Binary Instrumentation Tool)
 
-This is a fork of the NVBit tool by Peijing Li (peli@stanford.edu)
-from [release version 1.7](https://github.com/NVlabs/NVBit/releases/tag/1.7) 
-from NVIDIA Corporation.
+> [!important]
+> This is a fork of the NVBit tool by Peijing Li (peli@stanford.edu)
+> from [release version 1.7.4](https://github.com/NVlabs/NVBit/releases/tag/1.7.4) 
+> from NVIDIA Corporation.
 
-The original source code of NVBit is covered by the same End User License Agreement as that of the
+NVBit is covered by the same End User License Agreement as that of the
 NVIDIA CUDA Toolkit. By using NVBit you agree to End User License Agreement
 described in the EULA.txt file.
 
-For business inquiries, please visit NVIDIA's website and submit the form: 
-[NVIDIA Research Licensing](https://www.nvidia.com/en-us/research/inquiries/)
-
+For business inquiries, please visit our website and submit the form: [NVIDIA Research Licensing](https://www.nvidia.com/en-us/research/inquiries/)
 ## Introduction
 NVBit (NVidia Binary Instrumentation Tool) is a research prototype of a dynamic
 binary instrumentation library for NVIDIA GPUs.

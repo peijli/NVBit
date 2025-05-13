@@ -1,27 +1,31 @@
-/* Copyright (c) 2019, NVIDIA CORPORATION. All rights reserved.
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2019 NVIDIA CORPORATION & AFFILIATES.
+ * All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
  *
  * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *  * Neither the name of NVIDIA CORPORATION nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
+ * modification, are permitted provided that the following conditions are met:
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY
- * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
- * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
- * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
- * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
- * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
- * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ * contributors may be used to endorse or promote products derived from
+ * this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
@@ -60,7 +64,7 @@ int exclude_pred_off = 0;
 int active_from_start = 1;
 bool mangled = false;
 
-/* used to select region of interest when active from start is off */
+/* used to select region of insterest when active from start is off */
 bool active_region = true;
 
 /* a pthread mutex, used to prevent multiple kernels to run concurrently and
@@ -95,8 +99,6 @@ void nvbit_at_init() {
     GET_VAR_INT(mangled, "MANGLED_NAMES", 1,
                 "Print kernel names mangled or not");
     GET_VAR_INT(verbose, "TOOL_VERBOSE", 0, "Enable verbosity inside the tool");
-
-    // Initialize the active region
     if (active_from_start == 0) {
         active_region = false;
     }
@@ -127,7 +129,6 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 
         /* Get the static control flow graph of instruction */
         const CFG_t &cfg = nvbit_get_CFG(ctx, f);
-        // A degenerate CFG has branches that are not statically predictable
         if (cfg.is_degenerate) {
             printf(
                 "Warning: Function %s is degenerated, we can't compute basic "
@@ -135,12 +136,10 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
                 nvbit_get_func_name(ctx, f));
         }
 
-        // Print information about the function and its basic blocks
         if (verbose) {
             printf("Function %s\n", nvbit_get_func_name(ctx, f));
             /* print */
             int cnt = 0;
-            // Iterate on basic blocks
             for (auto &bb : cfg.bbs) {
                 printf("Basic block id %d - num instructions %ld\n", cnt++,
                        bb->instrs.size());
@@ -171,8 +170,6 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
             }
         }
 
-        // Count the number of instructions with predicate off
-        // So that we can exclude them from the total count
         if (exclude_pred_off) {
             /* iterate on instructions */
             for (auto i : nvbit_get_instrs(ctx, f)) {

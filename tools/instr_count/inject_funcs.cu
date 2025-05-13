@@ -1,27 +1,31 @@
-/* Copyright (c) 2019, NVIDIA CORPORATION. All rights reserved.
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2019 NVIDIA CORPORATION & AFFILIATES.
+ * All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
  *
  * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *  * Neither the name of NVIDIA CORPORATION nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
+ * modification, are permitted provided that the following conditions are met:
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY
- * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
- * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
- * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
- * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
- * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
- * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ * contributors may be used to endorse or promote products derived from
+ * this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
@@ -30,27 +34,13 @@
 
 #include "utils/utils.h"
 
-
-/**
- * Function to count the number of instructions executed by the warp
- * 
- * @invariant The call to this function must be atomic
- * @invariant This function should execute in every thread in the warp
- * 
- * @param predicate: the predicate to determine which active threads to count
- * @param count_warp_level: whether to count the number of warps or the number of threads in which the given instruction was executed
- * @param pcounter: a __managed__ variable to store the count of instructions for a given kernel
- */
 extern "C" __device__ __noinline__ void count_instrs(int predicate,
                                                      int count_warp_level,
                                                      uint64_t pcounter) {
     /* all the active threads will compute the active mask */
-    // __activemask() returns a 32-bit integer where the Nth bit is set if the Nth thread in the warp is active; determines which threads are active in the warp
     const int active_mask = __ballot_sync(__activemask(), 1);
 
     /* compute the predicate mask */
-    // __ballot_sync() returns a 32-bit integer where the Nth bit is set if the Nth thread in the warp is active and the Nth thread's predicate is true
-    // __ballot_sync() also ensures that all threads in the warp have executed the instruction before the following instructions are executed
     const int predicate_mask = __ballot_sync(__activemask(), predicate);
 
     /* each thread will get a lane id (get_lane_id is implemented in
@@ -58,17 +48,13 @@ extern "C" __device__ __noinline__ void count_instrs(int predicate,
     const int laneid = get_laneid();
 
     /* get the id of the first active thread */
-    // __ffs() returns the position of the least significant bit set to 1 in the input; or the first active thread in the warp
     const int first_laneid = __ffs(active_mask) - 1;
 
     /* count all the active thread */
-    // __popc() returns the number of bits set to 1 in the input; or the number of active threads in the warp that have the predicate set to true
     const int num_threads = __popc(predicate_mask);
 
     /* only the first active thread will perform the atomic */
-    // Only execute the if statement if the current thread is the first active thread, since the increment to pcounter is atomic
     if (first_laneid == laneid) {
-        // Determine if we are counting the number of warps or the number of threads
         if (count_warp_level) {
             /* num threads can be zero when accounting for predicates off */
             if (num_threads > 0) {

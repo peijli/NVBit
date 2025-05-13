@@ -1,27 +1,31 @@
-/* Copyright (c) 2019, NVIDIA CORPORATION. All rights reserved.
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2019 NVIDIA CORPORATION & AFFILIATES.
+ * All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
  *
  * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *  * Neither the name of NVIDIA CORPORATION nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
+ * modification, are permitted provided that the following conditions are met:
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY
- * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
- * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
- * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
- * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
- * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
- * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ * contributors may be used to endorse or promote products derived from
+ * this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
@@ -45,29 +49,18 @@
 /* for channel */
 #include "utils/channel.hpp"
 
-// Helper function to convert a hexidecimal number to a string
 #define HEX(x)                                                            \
     "0x" << std::setfill('0') << std::setw(16) << std::hex << (uint64_t)x \
          << std::dec
 
-// Definition of the maximum channel size
 #define CHANNEL_SIZE (1l << 20)
-
-// Definition of maximum number of kernels
-#define MAX_KERNELS 100
-
-// Kernel ID counter
-uint32_t kernel_id = 0;
 
 struct CTXstate {
     /* context id */
     int id;
 
     /* Channel used to communicate from GPU to CPU receiving thread */
-    // ChannelDev allows device to push data into a buffer and flush it to the
-    // host when needed
     ChannelDev* channel_dev;
-    // ChannelHost allows the host to receive data from the device
     ChannelHost channel_host;
 
     volatile bool recv_thread_done = false;
@@ -78,7 +71,6 @@ pthread_mutex_t mutex;
 pthread_mutex_t cuda_event_mutex;
 
 /* map to store context state */
-// Each CUDA context would have a CTXstate object associated with it
 std::unordered_map<CUcontext, CTXstate*> ctx_state_map;
 
 /* skip flag used to avoid re-entry on the nvbit_callback when issuing
@@ -97,18 +89,6 @@ std::map<int, std::string> id_to_opcode_map;
 /* grid launch id, incremented at every launch */
 uint64_t grid_launch_id = 0;
 
-// Per-kernel managed variables
-// Measuring the number of unique cache lines accessed
-__managed__ uint64_t unique_cache_lines = 0;
-// Number of load instructions
-__managed__ uint64_t num_loads = 0;
-// Number of store instructions
-__managed__ uint64_t num_stores = 0;
-
-/**
- * Listener function for GPU to CPU communication channel
- * @param args The arguments to the CUDA context associated with the channel
- */
 void* recv_thread_fun(void* args);
 
 void nvbit_at_init() {
@@ -126,10 +106,9 @@ void nvbit_at_init() {
     /* set mutex as recursive */
     pthread_mutexattr_t attr;
     pthread_mutexattr_init(&attr);
-    // allow the same thread to lock the mutex multiple times
     pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    // initialize the mutex with the attributes
     pthread_mutex_init(&mutex, &attr);
+
     pthread_mutex_init(&cuda_event_mutex, &attr);
 }
 
@@ -137,7 +116,6 @@ void nvbit_at_init() {
 std::unordered_set<CUfunction> already_instrumented;
 
 void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
-    // Check if the function's state is already in the map
     assert(ctx_state_map.find(ctx) != ctx_state_map.end());
     CTXstate* ctx_state = ctx_state_map[ctx];
 
@@ -164,13 +142,12 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
             printf(
                 "PRINTF2: CTX %p, Inspecting CUfunction %p name %s at address "
                 "0x%lx\n",
-                ctx, f, nvbit_get_func_name(ctx, f), nvbit_get_func_addr(f));
+                ctx, f, nvbit_get_func_name(ctx, f), nvbit_get_func_addr(ctx, f));
         }
 
         uint32_t cnt = 0;
         /* iterate on all the static instructions in the function */
         for (auto instr : instrs) {
-            // Skip instructions that are not in the interval or are not memory
             if (cnt < instr_begin_interval || cnt >= instr_end_interval ||
                 instr->getMemorySpace() == InstrType::MemorySpace::NONE ||
                 instr->getMemorySpace() == InstrType::MemorySpace::CONSTANT) {
@@ -181,7 +158,6 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
                 instr->printDecoded();
             }
 
-            // Insert the opcode into the opcode_to_id_map and id_to_opcode_map
             if (opcode_to_id_map.find(instr->getOpcode()) ==
                 opcode_to_id_map.end()) {
                 int opcode_id = opcode_to_id_map.size();
@@ -190,7 +166,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
             }
 
             int opcode_id = opcode_to_id_map[instr->getOpcode()];
-            int mref_idx = 0; // Memory reference index
+            int mref_idx = 0;
             /* iterate on the operands */
             for (int i = 0; i < instr->getNumOperands(); i++) {
                 /* get the operand "i" */
@@ -224,24 +200,12 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
 /* flush channel */
 __global__ void flush_channel(ChannelDev* ch_dev) { ch_dev->flush(); }
 
-
-/**
- * Initialize the CTXstate object associated with the given context
- * @param ctx The CUDA context
- */
 void init_context_state(CUcontext ctx) {
     CTXstate* ctx_state = ctx_state_map[ctx];
     ctx_state->recv_thread_done = false;
-    // Allocate managed memory for the channel_dev
     cudaMallocManaged(&ctx_state->channel_dev, sizeof(ChannelDev));
-    // Initialize the channel_host to run the recv_thread_fun
-    ctx_state->channel_host.init(
-        (int)ctx_state_map.size() - 1, 
-        CHANNEL_SIZE, 
-        ctx_state->channel_dev, 
-        recv_thread_fun, ctx);
-    // Inform NVBit that the tool will use pthreads and make sure the pthread
-    // does not trigger callback functions
+    ctx_state->channel_host.init((int)ctx_state_map.size() - 1, CHANNEL_SIZE,
+                                 ctx_state->channel_dev, recv_thread_fun, ctx);
     nvbit_set_tool_pthread(ctx_state->channel_host.get_thread());
 }
 
@@ -257,17 +221,14 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
     }
     skip_callback_flag = true;
 
-    // Check if the function is a kernel launch
     if (cbid == API_CUDA_cuLaunchKernel_ptsz ||
         cbid == API_CUDA_cuLaunchKernel ||
         cbid == API_CUDA_cuLaunchCooperativeKernel ||
         cbid == API_CUDA_cuLaunchCooperativeKernel_ptsz ||
         cbid == API_CUDA_cuLaunchKernelEx ||
         cbid == API_CUDA_cuLaunchKernelEx_ptsz) {
-        /* get context state from map */
         CTXstate* ctx_state = ctx_state_map[ctx];
 
-        // Get the function and its parameters
         CUfunction func;
         if (cbid == API_CUDA_cuLaunchKernelEx_ptsz ||
             cbid == API_CUDA_cuLaunchKernelEx) {
@@ -286,12 +247,10 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
             /* instrument */
             instrument_function_if_needed(ctx, func);
 
-            // Retrieve the number of registers used by the kernel
             int nregs = 0;
             CUDA_SAFECALL(
                 cuFuncGetAttribute(&nregs, CU_FUNC_ATTRIBUTE_NUM_REGS, func));
-            
-            // Retrieve the amount of static shared memory needed by the kernel
+
             int shmem_static_nbytes = 0;
             CUDA_SAFECALL(
                 cuFuncGetAttribute(&shmem_static_nbytes,
@@ -299,15 +258,14 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
 
             /* get function name and pc */
             const char* func_name = nvbit_get_func_name(ctx, func);
-            uint64_t pc = nvbit_get_func_addr(func);
+            uint64_t pc = nvbit_get_func_addr(ctx, func);
 
             /* set grid launch id at launch time */
-            nvbit_set_at_launch(ctx, func, (uint64_t)&grid_launch_id);
+            nvbit_set_at_launch(ctx, func, grid_launch_id);
 
             /* enable instrumented code to run */
             nvbit_enable_instrumented(ctx, func, true);
 
-            // Print some information about the kernel launch
             if (cbid == API_CUDA_cuLaunchKernelEx_ptsz ||
                 cbid == API_CUDA_cuLaunchKernelEx) {
                 cuLaunchKernelEx_params* p = (cuLaunchKernelEx_params*)params;
@@ -336,7 +294,7 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
                     (uint64_t)p->hStream);
             }
 
-        } else { // Kernel exit
+        } else {
             // make sure user kernel finishes to avoid deadlock
             cudaDeviceSynchronize();
             /* push a flush channel kernel */
@@ -355,54 +313,41 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
 }
 
 void* recv_thread_fun(void* args) {
-    // Get the context from the arguments
     CUcontext ctx = (CUcontext)args;
 
-    // Get the host channel from the context state map
-    // Somehow this has to be atomic
     pthread_mutex_lock(&mutex);
     /* get context state from map */
     assert(ctx_state_map.find(ctx) != ctx_state_map.end());
     CTXstate* ctx_state = ctx_state_map[ctx];
+
     ChannelHost* ch_host = &ctx_state->channel_host;
     pthread_mutex_unlock(&mutex);
-
-    // Initialize the buffer to receive data from the channel
     char* recv_buffer = (char*)malloc(CHANNEL_SIZE);
 
-    // Wait until the receiver thread done flag is set
     while (!ctx_state->recv_thread_done) {
         /* receive buffer from channel */
         uint32_t num_recv_bytes = ch_host->recv(recv_buffer, CHANNEL_SIZE);
-        // Print the received buffer if there are bytes to print
         if (num_recv_bytes > 0) {
             printf("PRINTF2: %s\n", recv_buffer);
         }
     }
-
-    // Reset the receiver thread done flag and free the buffer
     ctx_state->recv_thread_done = false;
     free(recv_buffer);
     return NULL;
 }
 
 void nvbit_at_ctx_init(CUcontext ctx) {
-    // Function called when a CUDA context is initialized
-    // The process of state object creation and state map update must be atomic
     pthread_mutex_lock(&mutex);
     if (verbose) {
         printf("PRINTF2: STARTING CONTEXT %p\n", ctx);
     }
-    // Make sure the context is not already in the map
     assert(ctx_state_map.find(ctx) == ctx_state_map.end());
-    // Create a new CTXstate object and add it to the map
     CTXstate* ctx_state = new CTXstate;
     ctx_state_map[ctx] = ctx_state;
     pthread_mutex_unlock(&mutex);
 }
 
 void nvbit_tool_init(CUcontext ctx) {
-    // Function called when the tool is initialized
     pthread_mutex_lock(&mutex);
     assert(ctx_state_map.find(ctx) != ctx_state_map.end());
     init_context_state(ctx);
@@ -422,9 +367,9 @@ void nvbit_at_ctx_term(CUcontext ctx) {
     /* Notify receiver thread and wait for receiver thread to
      * notify back */
     ctx_state->recv_thread_done = true;
-    while (!ctx_state->recv_thread_done);
+    while (!ctx_state->recv_thread_done)
+        ;
 
-    // Free the channel_dev and channel_host
     ctx_state->channel_host.destroy(false);
     cudaFree(ctx_state->channel_dev);
     skip_callback_flag = false;

@@ -2,6 +2,8 @@ SUB_DIRS        = $(wildcard */.)
 SUB_DIRS_ALL    = $(SUB_DIRS:%=all-%)
 SUB_DIRS_CLEAN  = $(SUB_DIRS:%=clean-%)
 
+ARCH=sm_70
+
 all: $(SUB_DIRS_ALL)
 clean: $(SUB_DIRS_CLEAN)
 

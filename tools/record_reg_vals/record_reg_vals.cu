@@ -1,27 +1,31 @@
-/* Copyright (c) 2019, NVIDIA CORPORATION. All rights reserved.
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2019 NVIDIA CORPORATION & AFFILIATES.
+ * All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause
  *
  * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *  * Neither the name of NVIDIA CORPORATION nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
+ * modification, are permitted provided that the following conditions are met:
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY
- * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
- * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR
- * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
- * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
- * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
- * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
- * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ * list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ * this list of conditions and the following disclaimer in the documentation
+ * and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ * contributors may be used to endorse or promote products derived from
+ * this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
@@ -53,12 +57,20 @@ static ChannelHost channel_host;
 
 /* receiving thread and its control variables */
 pthread_t recv_thread;
-volatile bool recv_thread_started = false;
-volatile bool recv_thread_receiving = false;
+
+enum class RecvThreadState {
+    WORKING,
+    STOP,
+    FINISHED,
+};
+volatile RecvThreadState recv_thread_done = RecvThreadState::STOP;
+
+/* lock */
+pthread_mutex_t cuda_event_mutex;
 
 /* skip flag used to avoid re-entry on the nvbit_callback when issuing
  * flush_channel kernel call */
-bool skip_flag = false;
+bool skip_callback_flag = false;
 
 /* global control variables for this tool */
 uint32_t instr_begin_interval = 0;
@@ -103,7 +115,7 @@ void instrument_function_if_needed(CUcontext ctx, CUfunction func) {
         const std::vector<Instr *> &instrs = nvbit_get_instrs(ctx, f);
         if (verbose) {
             printf("Inspecting function %s at address 0x%lx\n",
-                   nvbit_get_func_name(ctx, f), nvbit_get_func_addr(f));
+                   nvbit_get_func_name(ctx, f), nvbit_get_func_addr(ctx, f));
         }
 
         uint32_t cnt = 0;
@@ -171,7 +183,15 @@ __global__ void flush_channel() {
 
 void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
                          const char *name, void *params, CUresult *pStatus) {
-    if (skip_flag) return;
+    pthread_mutex_lock(&cuda_event_mutex);
+
+    /* we prevent re-entry on this callback when issuing CUDA functions inside
+     * this function */
+    if (skip_callback_flag) {
+        pthread_mutex_unlock(&cuda_event_mutex);
+        return;
+    }
+    skip_callback_flag = true;
 
     /* Identify all the possible CUDA launch events */
     if (cbid == API_CUDA_cuLaunch || cbid == API_CUDA_cuLaunchKernel_ptsz ||
@@ -192,11 +212,15 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
         }
 
         if (!is_exit) {
-            int nregs;
+            /* Make sure GPU is idle */
+            cudaDeviceSynchronize();
+            assert(cudaGetLastError() == cudaSuccess);
+
+            int nregs = 0;
             CUDA_SAFECALL(
                 cuFuncGetAttribute(&nregs, CU_FUNC_ATTRIBUTE_NUM_REGS, func));
 
-            int shmem_static_nbytes;
+            int shmem_static_nbytes = 0;
             CUDA_SAFECALL(
                 cuFuncGetAttribute(&shmem_static_nbytes,
                                    CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
@@ -227,8 +251,6 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
                     p->gridDimZ, p->blockDimX, p->blockDimY, p->blockDimZ, nregs,
                     shmem_static_nbytes + p->sharedMemBytes, (uint64_t)p->hStream);
             }
-            recv_thread_receiving = true;
-
         } else {
             /* make sure current kernel is completed */
             cudaDeviceSynchronize();
@@ -238,36 +260,24 @@ void nvbit_at_cuda_event(CUcontext ctx, int is_exit, nvbit_api_cuda_t cbid,
                 assert(0);
             }
 
-            /* make sure we prevent re-entry on the nvbit_callback when issuing
-             * the flush_channel kernel */
-            skip_flag = true;
-
             /* issue flush of channel so we are sure all the memory accesses
              * have been pushed */
             flush_channel<<<1, 1>>>();
             cudaDeviceSynchronize();
             assert(cudaGetLastError() == cudaSuccess);
-
-            /* unset the skip flag */
-            skip_flag = false;
-
-            /* wait here until the receiving thread has not finished with the
-             * current kernel */
-            while (recv_thread_receiving) {
-                pthread_yield();
-            }
         }
     }
+    skip_callback_flag = false;
+    pthread_mutex_unlock(&cuda_event_mutex);
 }
 
 void *recv_thread_fun(void *) {
     char *recv_buffer = (char *)malloc(CHANNEL_SIZE);
 
-    while (recv_thread_started) {
-        uint32_t num_recv_bytes = 0;
-        if (recv_thread_receiving &&
-            (num_recv_bytes = channel_host.recv(recv_buffer, CHANNEL_SIZE)) >
-                0) {
+    while (recv_thread_done == RecvThreadState::WORKING) {
+        uint32_t num_recv_bytes = channel_host.recv(recv_buffer, CHANNEL_SIZE);
+
+        if (num_recv_bytes > 0) {
             uint32_t num_processed_bytes = 0;
             while (num_processed_bytes < num_recv_bytes) {
                 reg_info_t *ri =
@@ -276,7 +286,6 @@ void *recv_thread_fun(void *) {
                 /* when we get this cta_id_x it means the kernel has completed
                  */
                 if (ri->cta_id_x == -1) {
-                    recv_thread_receiving = false;
                     break;
                 }
 
@@ -299,18 +308,29 @@ void *recv_thread_fun(void *) {
         }
     }
     free(recv_buffer);
+    recv_thread_done = RecvThreadState::FINISHED;
     return NULL;
 }
 
 void nvbit_tool_init(CUcontext ctx) {
-    recv_thread_started = true;
-    channel_host.init(0, CHANNEL_SIZE, &channel_dev, NULL);
-    pthread_create(&recv_thread, NULL, recv_thread_fun, NULL);
+    /* set mutex as recursive */
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&cuda_event_mutex, &attr);
+
+    recv_thread_done = RecvThreadState::WORKING;
+    channel_host.init(0, CHANNEL_SIZE, &channel_dev, recv_thread_fun, NULL);
+    nvbit_set_tool_pthread(channel_host.get_thread());
 }
 
 void nvbit_at_ctx_term(CUcontext ctx) {
-    if (recv_thread_started) {
-        recv_thread_started = false;
-        pthread_join(recv_thread, NULL);
-    }
+    skip_callback_flag = true;
+    /* Notify receiver thread and wait for receiver thread to
+     * notify back */
+    recv_thread_done = RecvThreadState::STOP;
+    while (recv_thread_done != RecvThreadState::FINISHED)
+        ;
+    channel_host.destroy(false);
+    skip_callback_flag = false;
 }
