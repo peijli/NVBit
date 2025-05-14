@@ -19,7 +19,7 @@ else
 MAXRREGCOUNT_FLAG=
 endif
 
-NVBIT_PATH=../../core # TODO: change this to the path of the nvbit_release directory
+NVBIT_PATH=../../core
 INCLUDES=-I$(NVBIT_PATH)
 
 LIBS=-L$(NVBIT_PATH) -lnvbit
