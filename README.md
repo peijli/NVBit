@@ -2,7 +2,7 @@
 
 > [!important]
 > This is a fork of the NVBit tool by Peijing Li (peli@stanford.edu)
-> from [release version 1.7.4](https://github.com/NVlabs/NVBit/releases/tag/1.7.4) 
+> from [release version 1.7.4](https://github.com/NVlabs/NVBit/releases/tag/v1.7.4) 
 > from NVIDIA Corporation.
 
 NVBit is covered by the same End User License Agreement as that of the
@@ -10,6 +10,26 @@ NVIDIA CUDA Toolkit. By using NVBit you agree to End User License Agreement
 described in the EULA.txt file.
 
 For business inquiries, please visit our website and submit the form: [NVIDIA Research Licensing](https://www.nvidia.com/en-us/research/inquiries/)
+
+## GainSight fork: fetching the NVBit core
+
+This fork is a branch (`gainsight`) of the [NVlabs/NVBit](https://github.com/NVlabs/NVBit) repository. It contains the NVBit tools and test applications from release 1.7.4, together with the GainSight changes, such as the `tools/mem_trace_unique` tracer and Makefile fixes.
+This software contains source code provided by NVIDIA Corporation.
+
+The NVBit **core** (`core/libnvbit.a` and its headers) is NVIDIA proprietary software, so this repository does **not** include it.
+Before building any tool, download it from NVIDIA's official 1.7.4 release:
+
+```bash
+./fetch_nvbit_core.sh          # detects x86_64 / aarch64; set NVBIT_ARCH to override
+```
+
+The script verifies the SHA-256 of the release tarball and extracts its `core/` folder into `./core`, which git ignores.
+Running it means you accept the NVIDIA EULA in `EULA.txt`. The tools' Makefiles expect `NVBIT_PATH=../../core`, so after the fetch the build works unchanged:
+
+```bash
+make -C tools/mem_trace_unique
+```
+
 ## Introduction
 NVBit (NVidia Binary Instrumentation Tool) is a research prototype of a dynamic
 binary instrumentation library for NVIDIA GPUs.

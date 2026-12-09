@@ -2,3 +2,4 @@
 *.so
 *.o
 test-apps/vectoradd/vectoradd
+core/
